@@ -770,6 +770,36 @@
       color: var(--ink-muted);
     }
 
+    .dashboard-panel {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 18px;
+    }
+
+    .dashboard-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-top: 12px;
+    }
+
+    .dashboard-subcard {
+      background: var(--bg-ivory);
+      border: 1px solid rgba(36, 33, 36, 0.08);
+      border-radius: 12px;
+      padding: 12px;
+    }
+
+    .order-perfumes-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      font-size: 0.76rem;
+      line-height: 1.45;
+    }
+
     .admin-table {
       width: 100%;
       border-collapse: collapse;
@@ -781,6 +811,7 @@
       padding: 9px 6px;
       border-bottom: 1px solid rgba(36, 33, 36, 0.09);
       text-align: left;
+      vertical-align: top;
     }
 
     .toast {
@@ -824,9 +855,8 @@
       .admin-stats {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
-      .wa-float {
-        bottom: 72px;
-        right: 14px;
+      .dashboard-grid-2 {
+        grid-template-columns: 1fr;
       }
     }
   </style>
@@ -1052,6 +1082,14 @@
 
         <div class="admin-stats" id="adminStats"></div>
 
+        <section class="dashboard-panel" id="adminDashboardSection" aria-label="Dashboard">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px;">
+            <h4 style="font-family:var(--font-serif);font-size:1.45rem;">Dashboard</h4>
+            <span style="font-size:0.72rem;color:var(--ink-muted);">Estadísticas en tiempo real desde pedidos en Firebase</span>
+          </div>
+          <div id="adminDashboardContent"></div>
+        </section>
+
         <details style="background:#fff;border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:18px;">
           <summary style="cursor:pointer;font-weight:600;font-size:0.78rem;letter-spacing:0.08em;text-transform:uppercase;">
             + Agregar nuevo perfume o marca
@@ -1091,6 +1129,7 @@
               <tr>
                 <th>Folio</th>
                 <th>Cliente</th>
+                <th>Perfumes y cantidades</th>
                 <th>Modalidad</th>
                 <th>Total</th>
                 <th>Estado</th>
@@ -1149,8 +1188,8 @@
       odyssey_bahamas: "https://product-media.cdn.t1.com/product/341930/2026/11/15/desktop/e7f0a9ef97682adb0a6aff24b79ee3a2.webp",
       odyssey_mega: "https://armaf.com/cdn/shop/files/image-2023-05-19T085855.929.jpg?v=1739111579&width=2048",
       dunescape_dubai: "https://http2.mlstatic.com/D_NQ_NP_810030-CBT118744736626_102026-O.webp",
-      fakhar_black: "https://http2.mlstatic.com/D_NQ_NP_653396-MLA115157531826_082026-O.webp",
-      khamrah: "https://http2.mlstatic.com/D_NQ_NP_691187-CBT121323026221_112026-O.webp",
+      fakhar_black: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRzFJH6FVLmcog9pRsx2SHNSLXHxx3zK-_L3W4uVDK__A&s=10",
+      khamrah: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcR46cnORV_LHIZ4huG60YysdPV6_6yMZQ92I2ApwePeFQ&s=10",
       khamrah_qahwah: "https://http2.mlstatic.com/D_NQ_NP_612368-MLA83523766768_042025-O.webp",
       liam_blue: "https://http2.mlstatic.com/D_NQ_NP_878679-CBT82796527301_022025-O-perfume-liam-blue-shine-de-lattafa-para-hombre-100-ml.webp",
       afnan_9am: "https://http2.mlstatic.com/D_NQ_NP_950564-MLA108925186802_032026-O.webp",
@@ -1654,6 +1693,191 @@
       return `CDP-${stamp}-${rand}`;
     }
 
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function extractOrderItems(order) {
+      if (Array.isArray(order.items) && order.items.length > 0) {
+        return order.items
+          .filter((item) => item && (item.name || item.perfumeName))
+          .map((item) => ({
+            name: String(item.name || item.perfumeName).trim(),
+            qty: Math.max(1, Number(item.qty ?? item.quantity ?? 1) || 1),
+            price: Number(item.price || 0)
+          }));
+      }
+      if (Array.isArray(order.perfumes) && order.perfumes.length > 0) {
+        return order.perfumes
+          .filter((item) => item && (item.name || item.perfumeName))
+          .map((item) => ({
+            name: String(item.name || item.perfumeName).trim(),
+            qty: Math.max(1, Number(item.qty ?? item.quantity ?? 1) || 1),
+            price: Number(item.price || 0)
+          }));
+      }
+      return [];
+    }
+
+    function parseOrderDate(order) {
+      const raw = order.createdAt;
+      if (!raw) return null;
+      if (typeof raw.toDate === "function") {
+        const d = raw.toDate();
+        return Number.isNaN(d.getTime()) ? null : d;
+      }
+      if (typeof raw.seconds === "number") {
+        const d = new Date(raw.seconds * 1000);
+        return Number.isNaN(d.getTime()) ? null : d;
+      }
+      const d = new Date(raw);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+
+    function getDateKey(dateObj) {
+      if (!dateObj) return null;
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+      const d = String(dateObj.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+
+    function renderDashboardSection() {
+      const dashEl = document.getElementById("adminDashboardContent");
+      if (!dashEl) return;
+
+      const totalOrders = adminOrders.length;
+      let pendingCount = 0;
+      let completedCount = 0;
+      let cancelledCount = 0;
+      let totalUnits = 0;
+      let registeredRevenue = 0;
+
+      const perfumeTotals = new Map();
+      const ordersByDay = new Map();
+
+      const now = new Date();
+      const todayKey = getDateKey(now);
+      const sevenDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+      const thirtyDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
+
+      let ordersToday = 0;
+      let ordersLast7 = 0;
+      let ordersLast30 = 0;
+
+      for (const order of adminOrders) {
+        const st = String(order.status || "").trim().toLowerCase();
+        const isCancelled = st.includes("cancel");
+        const isCompleted = st.includes("entregad") || st.includes("complet");
+
+        if (isCancelled) {
+          cancelledCount += 1;
+        } else if (isCompleted) {
+          completedCount += 1;
+        } else {
+          pendingCount += 1;
+        }
+
+        const amount = Number(order.total);
+        if (!isCancelled && Number.isFinite(amount) && amount >= 0) {
+          registeredRevenue += amount;
+        }
+
+        const items = extractOrderItems(order);
+        for (const item of items) {
+          totalUnits += item.qty;
+          const prev = perfumeTotals.get(item.name) || 0;
+          perfumeTotals.set(item.name, prev + item.qty);
+        }
+
+        const dt = parseOrderDate(order);
+        const dayKey = getDateKey(dt);
+        if (dayKey) {
+          ordersByDay.set(dayKey, (ordersByDay.get(dayKey) || 0) + 1);
+          if (dayKey === todayKey) ordersToday += 1;
+          if (dt >= sevenDaysAgo) ordersLast7 += 1;
+          if (dt >= thirtyDaysAgo) ordersLast30 += 1;
+        }
+      }
+
+      const ranking = Array.from(perfumeTotals.entries())
+        .map(([name, units]) => ({ name, units }))
+        .sort((a, b) => b.units - a.units || a.name.localeCompare(b.name, "es"));
+
+      const topPerfumeLabel = ranking.length > 0
+        ? `${ranking[0].name} (${ranking[0].units})`
+        : "Sin datos";
+
+      const dailyRows = Array.from(ordersByDay.entries())
+        .sort((a, b) => b[0].localeCompare(a[0]))
+        .slice(0, 7);
+
+      dashEl.innerHTML = `
+        <div class="admin-stats" style="margin-top:6px;margin-bottom:14px;">
+          <div class="admin-stat-card"><strong>${totalOrders}</strong><span>Total pedidos</span></div>
+          <div class="admin-stat-card"><strong>${pendingCount}</strong><span>Pendientes</span></div>
+          <div class="admin-stat-card"><strong>${completedCount}</strong><span>Completados</span></div>
+          <div class="admin-stat-card"><strong>${cancelledCount}</strong><span>Cancelados</span></div>
+          <div class="admin-stat-card"><strong>${totalUnits}</strong><span>Perfumes vendidos (uds.)</span></div>
+          <div class="admin-stat-card"><strong style="font-size:1.15rem;line-height:1.35;padding-top:4px;">${escapeHtml(topPerfumeLabel)}</strong><span>Más solicitado</span></div>
+          <div class="admin-stat-card"><strong style="font-size:1.25rem;line-height:1.35;padding-top:4px;">${formatMXN(registeredRevenue)}</strong><span>Ingresos registrados</span></div>
+          <div class="admin-stat-card"><strong>${ordersToday}</strong><span>Pedidos hoy</span></div>
+        </div>
+
+        <div class="dashboard-grid-2">
+          <div class="dashboard-subcard">
+            <h5 style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px;">Resumen por período y por día</h5>
+            <div style="font-size:0.78rem;margin-bottom:8px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+              <div><span style="color:var(--ink-muted);font-size:0.68rem;display:block;">Hoy</span><strong>${ordersToday}</strong></div>
+              <div><span style="color:var(--ink-muted);font-size:0.68rem;display:block;">Últimos 7 días</span><strong>${ordersLast7}</strong></div>
+              <div><span style="color:var(--ink-muted);font-size:0.68rem;display:block;">Últimos 30 días</span><strong>${ordersLast30}</strong></div>
+            </div>
+            <table class="admin-table" style="font-size:0.76rem;">
+              <thead>
+                <tr>
+                  <th>Día</th>
+                  <th>Pedidos</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${dailyRows.length
+                  ? dailyRows.map(([day, count]) => `<tr><td>${escapeHtml(day)}</td><td><strong>${count}</strong></td></tr>`).join("")
+                  : `<tr><td colspan="2" style="color:var(--ink-muted);">Sin fechas registradas aún.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="dashboard-subcard">
+            <h5 style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px;">Productos más solicitados</h5>
+            <table class="admin-table" style="font-size:0.76rem;">
+              <thead>
+                <tr>
+                  <th>Posición</th>
+                  <th>Perfume</th>
+                  <th>Unidades</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${ranking.length
+                  ? ranking.map((row, idx) => `
+                      <tr>
+                        <td>#${idx + 1}</td>
+                        <td><strong>${escapeHtml(row.name)}</strong></td>
+                        <td>${row.units}</td>
+                      </tr>
+                    `).join("")
+                  : `<tr><td colspan="3" style="color:var(--ink-muted);">Aún no hay unidades de perfumes registradas en pedidos.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
     function openAdminModal() {
       document.getElementById("adminModal").classList.add("open");
       renderAdminPanelData();
@@ -1669,6 +1893,8 @@
         <div class="admin-stat-card"><strong>${porEncargo}</strong><span>Por encargo</span></div>
         <div class="admin-stat-card"><strong>${adminOrders.length}</strong><span>Pedidos</span></div>
       `;
+
+      renderDashboardSection();
 
       document.getElementById("adminProductsTbody").innerHTML = catalogProducts.map((p) => `
         <tr>
@@ -1686,20 +1912,28 @@
 
       const estados = ["Solicitud recibida", "Confirmado", "En preparación", "Listo para entregar", "Entregado", "Cancelado"];
       document.getElementById("adminOrdersTbody").innerHTML = adminOrders.length
-        ? adminOrders.map((o) => `
-            <tr>
-              <td><strong>${o.orderNumber || o.id.slice(0, 8)}</strong></td>
-              <td>${o.customerName || "Cliente"}</td>
-              <td>${o.deliveryMode || "-"}</td>
-              <td>${formatMXN(o.total || 0)}</td>
-              <td>
-                <select data-adm-order-status="${o.id}" style="padding:4px 8px;border:1px solid var(--border);border-radius:8px;">
-                  ${estados.map((st) => `<option value="${st}" ${o.status === st ? "selected" : ""}>${st}</option>`).join("")}
-                </select>
-              </td>
-            </tr>
-          `).join("")
-        : `<tr><td colspan="5" style="text-align:center;color:var(--ink-muted);">Aún no hay pedidos registrados en Firestore.</td></tr>`;
+        ? adminOrders.map((o) => {
+            const items = extractOrderItems(o);
+            const perfumesCell = items.length
+              ? `<ul class="order-perfumes-list">${items.map((it) => `<li>• ${escapeHtml(it.name)} — Cantidad: ${it.qty}</li>`).join("")}</ul>`
+              : `<span style="color:var(--ink-muted);font-size:0.74rem;">Sin detalle de perfumes (pedido anterior)</span>`;
+
+            return `
+              <tr>
+                <td><strong>${escapeHtml(o.orderNumber || o.id.slice(0, 8))}</strong></td>
+                <td>${escapeHtml(o.customerName || "Cliente")}</td>
+                <td>${perfumesCell}</td>
+                <td>${escapeHtml(o.deliveryMode || "-")}</td>
+                <td>${formatMXN(o.total || 0)}</td>
+                <td>
+                  <select data-adm-order-status="${o.id}" style="padding:4px 8px;border:1px solid var(--border);border-radius:8px;">
+                    ${estados.map((st) => `<option value="${st}" ${o.status === st ? "selected" : ""}>${st}</option>`).join("")}
+                  </select>
+                </td>
+              </tr>
+            `;
+          }).join("")
+        : `<tr><td colspan="6" style="text-align:center;color:var(--ink-muted);">Aún no hay pedidos registrados en Firestore.</td></tr>`;
     }
 
     function initEvents() {
@@ -1800,6 +2034,13 @@
         const colony = document.getElementById("customerColony").value.trim();
         const refs = document.getElementById("customerReferences").value.trim();
         const total = cart.reduce((acc, i) => acc + i.price * i.qty, 0);
+        const perfumesPayload = cart.map((i) => ({
+          id: i.id,
+          name: i.name,
+          quantity: i.qty,
+          qty: i.qty,
+          price: i.price
+        }));
 
         if (db) {
           try {
@@ -1811,6 +2052,7 @@
               colony: mode === "ENTREGA A DOMICILIO" ? colony : "",
               references: mode === "ENTREGA A DOMICILIO" ? refs : "",
               items: cart,
+              perfumes: perfumesPayload,
               total,
               status: "Solicitud recibida",
               customerUid: currentUser ? currentUser.uid : "anonymous",
